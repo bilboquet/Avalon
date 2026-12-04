@@ -9518,6 +9518,12 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
             if (cgraph->nodes[i]->op != GGML_OP_MUL_MAT_ID) {
                 continue;
             }
+            // experts in host memory: the hosted MoE block takes gate, up, glu and down as four consecutive nodes,
+            // the shared expert moved in between would leave it unmatched (Qwen4-35B-A3B: shared and routed n_ff both 512)
+            const ggml_tensor * w0 = cgraph->nodes[i]->src[0];
+            if (w0->buffer && !ggml_backend_buft_is_cuda(w0->buffer->buft)) {
+                continue;
+            }
             for (int j = i + 3; j + 2 < cgraph->n_nodes; ++j) {
                 if (cgraph->nodes[j]->op == GGML_OP_MUL_MAT_ID && cgraph->nodes[j + 1]->op == GGML_OP_MUL_MAT_ID) {
                     break;
