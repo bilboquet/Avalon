@@ -30,8 +30,27 @@ launched (#145 and #146 drop the AQL barrier, HIP only), or it was measured on o
 another card confirms it (#142, #144). Turning those on elsewhere is the main thing we cannot test.
 
 **Together.** #142 - #146 measured as one series on `main` (11 Dec., ROCm 10.2): total time −3.4 to −4.5 %, step
-−3.7 to −5.2 %, prefill −1.8 to −2.1 %, KLD 0 (identity pass). The nine together against all switches off on this
-branch: measurement running, figures to come here.
+−3.7 to −5.2 %, prefill −1.8 to −2.1 %, KLD 0 (identity pass). The nine together on this branch, all switches on
+against all off (14 Dec., ROCm 10.2, A B B A, two 46-request replays at equal volume):
+
+| replay | prefill | step | total time | controls apart |
+|---|---|---|---|---|
+| agentic code review | −9.4 to −9.6 % | −5.3 to −6.3 % | −7.1 to −8.4 % | 0.6 % |
+| prefill-heavy | −7.3 to −7.4 % | −5.2 to −6.5 % | −6.3 to −8.4 % | 1.7 % |
+
+Whole set −8.2 / −8.0 %, reproduced the same afternoon at −7.3 / −7.4 %; draft acceptance unchanged (0.70 - 0.72),
+no error.
+
+**Our speed** with this branch and the command line below (14 Dec., all switches on, real C++ sources as the prompt,
+no prompt cache, 512 tokens generated; the first 2k run, a warm-up at 1,898 t/s, left out):
+
+| context | prefill | generation | draft accepted |
+|---|---|---|---|
+| 2k tokens | 2,507 t/s | 153 t/s | 72 % |
+| 30k tokens | 2,485 t/s | 139 - 149 t/s | 64 - 69 % |
+| 135k tokens | 2,445 - 2,449 t/s | 132 - 138 t/s | 65 - 68 % |
+
+On the agentic replays: ~2,200 t/s prefill and ~146 t/s generation on average (6.7 - 6.9 ms a token).
 
 **This branch itself** (14 Dec., RX 6800 XT, against the previous tree `1e9a6d470` + the same PRs): expert
 verification (`GGML_CUDA_MOE_CACHE_VERIFY=1`, #140's 82k then 239k scenario) 0 failed of 6,223 checks; replays
