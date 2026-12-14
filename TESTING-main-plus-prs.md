@@ -1,32 +1,67 @@
 # Test branch: `main` + bilboquet's open PRs
 
-`main` at `3b8b5657e` (13 Dec., with #140, #141, #155, #156) plus our nine open PRs, one commit each:
+`main` at `3b8b5657e` (13 Dec., with #140, #141, #155, #156) plus our nine open PRs on
+[freriadoc/Avalon](https://github.com/freriadoc/Avalon), one commit each. One build measures each PR alone: every
+change sits behind its own switch.
 
-| PR | change | switch (default) |
-|---|---|---|
-| #133 | a partial restore of a hybrid memory keeps the KV rows lent to the MoE cache (rebased on #141's `kv_release_all()`) | `LLAMA_STATE_PARTIAL_KEEP_LENT` (on) |
-| #131 | Q4_K experts take the fused gate-up + down kernel | `GGML_CUDA_MOE_GU_DOWN_Q4K` (on) |
-| #132 | the experts' weighted reduction reads 4 columns a thread | `GGML_CUDA_MOE_WRED_X4` (on) |
-| #142 | fused top-k fits the workgroup cap at 4 and 5 rows | `GGML_CUDA_TOPK_FUSED_FIT=1` (off) |
-| #143 | grouped expert product picks its tile width from the experts' mean rows, RDNA2 too | `GGML_CUDA_MOE_GROUPED_TILE_ROWS=1` (unset: as `main`) |
-| #144 | router top-k of 256 experts in the hosted block's entry kernel | `GGML_CUDA_MOE_ROUTER_256=1` (off) |
-| #145 | GDN float products launched without the barrier behind the quantized ones | `GGML_CUDA_MM_AO=1` (off) |
-| #146 | Qwen4 HC K3 chained behind K1K2 without the barrier | `GGML_CUDA_HC_CHAIN=1` (off) |
-| #147 | drain the deferred cache admissions on the host before the first deferring hosted layer (ROCm 10.2 hang) | `GGML_CUDA_MOE_DEFER_DRAIN` (on) |
+**Results are welcome on the PR concerned, upstream** (links below), so the maintainer sees them where he decides; a
+run with all of them, on the most recent one or on [#133](https://github.com/freriadoc/Avalon/pull/133).
 
-Each switch set to 0 (or left unset for the off ones) gives `main`'s behaviour for that PR, so one build can measure each PR alone.
+## The PRs
 
-## What was measured, and where
+Measured on one RX 6800 XT (gfx1030), ROCm 7.14.1 and/or 10.2, Qwen4-35B-A3B Q4_K, MTP draft, one slot, 46-request
+agentic replays, same binary with the switch on against off. "Step" is the MTP decode step. Details in each PR.
 
-Only on one RX 6800 XT (gfx1030, RDNA2), ROCm 10.2, Qwen4-35B-A3B Q4_K (`hc_ffn_*` in Q8_0), MTP draft, `-c 409600`,
-expert cache with KV lending, every switch above on. Against the previous tree (`1e9a6d470` + the same PRs), 14 Dec.:
-expert verification (`GGML_CUDA_MOE_CACHE_VERIFY=1`, #140's 82k then 239k scenario) 0 failed of 6,223 checks;
-replays in A B B A +0.3 / +0.5 % total time (controls 1.4 % apart); 4 replay sets × 2 passes with no error and no
-repeated output. Per-PR numbers are in each PR.
+| PR | change | switch (default) | gain measured here | KLD |
+|---|---|---|---|---|
+| [#131](https://github.com/freriadoc/Avalon/pull/131) | Q4_K experts take the fused gate-up + down kernel | `GGML_CUDA_MOE_GU_DOWN_Q4K` (on) | step −1.8 to −2.9 % | 0.0185 against 0.0183 between two runs of the original: noise |
+| [#132](https://github.com/freriadoc/Avalon/pull/132) | the experts' weighted reduction reads 4 columns a thread | `GGML_CUDA_MOE_WRED_X4` (on) | prefill −2.2 % | 0, same bits |
+| [#133](https://github.com/freriadoc/Avalon/pull/133) | a partial restore of a hybrid memory keeps the KV rows lent to the MoE cache (rebased on #141's `kv_release_all()`) | `LLAMA_STATE_PARTIAL_KEEP_LENT` (on) | prefill −4.1 % on a replay with checkpoint restores | no compute change |
+| [#142](https://github.com/freriadoc/Avalon/pull/142) | fused top-k fits the workgroup cap at 4 and 5 rows | `GGML_CUDA_TOPK_FUSED_FIT=1` (off) | step −0.9 % | 0 |
+| [#143](https://github.com/freriadoc/Avalon/pull/143) | grouped expert product picks its tile width from the experts' mean rows, RDNA2 too | `GGML_CUDA_MOE_GROUPED_TILE_ROWS` (on; `=0` off) | short prompts' prefill −6.5 %, replay −2.6 % | 0.0450 with, 0.0459 without |
+| [#144](https://github.com/freriadoc/Avalon/pull/144) | router top-k of 256 experts in the hosted block's entry kernel | `GGML_CUDA_MOE_ROUTER_256=1` (off) | step −1.1 % | 0 |
+| [#145](https://github.com/freriadoc/Avalon/pull/145) | GDN float products launched without the barrier behind the quantized ones (HIP) | `GGML_CUDA_MM_AO=1` (off) | step −0.9 to −1.1 % | 0 |
+| [#146](https://github.com/freriadoc/Avalon/pull/146) | Qwen4 HC K3 chained behind K1K2 without the barrier (HIP) | `GGML_CUDA_HC_CHAIN=1` (off) | step −2.4 to −2.6 % | 0 |
+| [#147](https://github.com/freriadoc/Avalon/pull/147) | drain the deferred cache admissions on the host before the first deferring hosted layer | `GGML_CUDA_MOE_DEFER_DRAIN` (on) | cost ±0.5 %; removes a hang (ROCm 10.2, first text batch after an image batch) | no compute change |
+
+**Why on or off by default.** On: the output does not change (same bits, or a KLD within run-to-run noise) and the
+gain is clear (#131, #132, #143), or it fixes something (#133, #147). Off: it changes the order in which kernels are
+launched (#145 and #146 drop the AQL barrier, HIP only), or it was measured on one card only and could be on once
+another card confirms it (#142, #144). Turning those on elsewhere is the main thing we cannot test.
+
+**Together.** #142 - #146 measured as one series on `main` (11 Dec., ROCm 10.2): total time −3.4 to −4.5 %, step
+−3.7 to −5.2 %, prefill −1.8 to −2.1 %, KLD 0 (identity pass). The nine together against all switches off on this
+branch: measurement running, figures to come here.
+
+**This branch itself** (14 Dec., RX 6800 XT, against the previous tree `1e9a6d470` + the same PRs): expert
+verification (`GGML_CUDA_MOE_CACHE_VERIFY=1`, #140's 82k then 239k scenario) 0 failed of 6,223 checks; replays
+A B B A +0.3 / +0.5 % total time (controls 1.4 % apart); 4 replay sets × 2 passes without error or repeated output.
+
+## Our command line
+
+ROCm 10.2, RX 6800 XT (16 GB), 128 GB of RAM (the experts not on the GPU are served from it). The model is Qwen4-35B-A3B Q4_K with `hc_ffn_*` in Q8_0 (now Avalon's
+default), the draft is an MTP Q8_0 head; we also pass `--spec-draft-vocab` with our own token list (optional, left out
+below).
+
+```sh
+export GGML_CUDA_MOE_ROUTER_256=1 GGML_CUDA_HC_CHAIN=1 GGML_CUDA_MM_AO=1 GGML_CUDA_TOPK_FUSED_FIT=1 \
+       GGML_CUDA_MOE_GROUPED_TILE_ROWS=1 GGML_CUDA_MOE_CACHE_DEFER=0 GPU_MAX_HW_QUEUES=2 HSA_ENABLE_SDMA=1
+export GGML_CUDA_MOE_SPLIT=0 GGML_MOE_HOSTED_MAX_ROWS=2320 GGML_CUDA_MOE_CACHE_RESERVE_MB=1024 \
+       LLAMA_ARG_SPEC_DRAFT_SAMPLING=probabilistic
+llama-server -m Qwen4-35B-A3B-Q4_K-00001-of-00003.gguf \
+  -c 409600 --cache-ram 16384 -b 4096 -ub 4096 -fa on -ctk q8_0 -ctv q4_0 --jinja --parallel 1 \
+  -md mtp-Qwen4-35B-A3B-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 4 \
+  -ubd 256 -ctkd q8_0 -ctvd q8_0 --mmproj mmproj-Qwen4-35B-A3B-Q8_0.gguf --no-mmproj-offload
+```
+
+`GGML_CUDA_MOE_CACHE_DEFER=0` here, so #147 is not exercised by this line; `GPU_MAX_HW_QUEUES=2` is what #145 and
+#146 were measured with.
 
 ## What would help
 
-Any card other than an RX 6800 XT, RDNA3 and NVIDIA above all: the same replay or `llama-bench` run with all switches on
-against all off (`GGML_CUDA_MOE_GU_DOWN_Q4K=0 GGML_CUDA_MOE_WRED_X4=0 LLAMA_STATE_PARTIAL_KEEP_LENT=0
-GGML_CUDA_MOE_DEFER_DRAIN=0`), then one switch at a time where the totals differ; and a run with
-`GGML_CUDA_MOE_CACHE_VERIFY=1` (any failed check is a bug). Please report on the PR concerned, or on this branch.
+Any card other than an RX 6800 XT, RDNA3 and NVIDIA above all:
+- the same replay or `llama-bench` run with all switches on against all off (`GGML_CUDA_MOE_GU_DOWN_Q4K=0
+  GGML_CUDA_MOE_WRED_X4=0 LLAMA_STATE_PARTIAL_KEEP_LENT=0 GGML_CUDA_MOE_DEFER_DRAIN=0
+  GGML_CUDA_MOE_GROUPED_TILE_ROWS=0`, the optional ones unset), then one switch at a time where the totals differ;
+- a run with `GGML_CUDA_MOE_CACHE_VERIFY=1`: any failed check is a bug;
+- the numbers posted on the PR concerned upstream (table above).
