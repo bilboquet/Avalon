@@ -1,11 +1,11 @@
 # Test branch: `main` + bilboquet's open PRs
 
-`main` at `3b8b5657e` (13 Dec., with #140, #141, #155, #156) plus our nine open PRs on
+`main` at `8de3d527f` (14 Dec., with #70, #133, #158, #163) plus our eight open PRs on
 [freriadoc/Avalon](https://github.com/freriadoc/Avalon), one commit each. One build measures each PR alone: every
 change sits behind its own switch.
 
 **Results are welcome on the PR concerned, upstream** (links below), so the maintainer sees them where he decides; a
-run with all of them, on the most recent one or on [#133](https://github.com/freriadoc/Avalon/pull/133).
+run with all of them, on the most recent one or on [#147](https://github.com/freriadoc/Avalon/pull/147).
 
 ## The PRs
 
@@ -14,9 +14,9 @@ agentic replays, same binary with the switch on against off. "Step" is the MTP d
 
 | PR | change | switch (default) | gain measured here | KLD |
 |---|---|---|---|---|
-| [#131](https://github.com/freriadoc/Avalon/pull/131) | Q4_K experts take the fused gate-up + down kernel | `GGML_CUDA_MOE_GU_DOWN_Q4K` (on) | step −1.8 to −2.9 % | 0.0185 against 0.0183 between two runs of the original: noise |
+| [#131](https://github.com/freriadoc/Avalon/pull/131) | Q4_K experts take the fused gate-up + down kernel (Q4_K only: no effect on IQ4_K or other expert types) | `GGML_CUDA_MOE_GU_DOWN_Q4K` (on) | step −1.8 to −2.9 % | 0.0185 against 0.0183 between two runs of the original: noise |
 | [#132](https://github.com/freriadoc/Avalon/pull/132) | the experts' weighted reduction reads 4 columns a thread | `GGML_CUDA_MOE_WRED_X4` (on) | prefill −2.2 % | 0, same bits |
-| [#133](https://github.com/freriadoc/Avalon/pull/133) | a partial restore of a hybrid memory keeps the KV rows lent to the MoE cache (rebased on #141's `kv_release_all()`) | `LLAMA_STATE_PARTIAL_KEEP_LENT` (on) | prefill −4.1 % on a replay with checkpoint restores | no compute change |
+| [#133](https://github.com/freriadoc/Avalon/pull/133) | a partial restore of a hybrid memory keeps the KV rows lent to the MoE cache | `LLAMA_STATE_PARTIAL_KEEP_LENT` (on) | merged into `main` on 14 Dec. | no compute change |
 | [#142](https://github.com/freriadoc/Avalon/pull/142) | fused top-k fits the workgroup cap at 4 and 5 rows | `GGML_CUDA_TOPK_FUSED_FIT=1` (off) | step −0.9 % | 0 |
 | [#143](https://github.com/freriadoc/Avalon/pull/143) | grouped expert product picks its tile width from the experts' mean rows, RDNA2 too | `GGML_CUDA_MOE_GROUPED_TILE_ROWS` (on; `=0` off) | short prompts' prefill −6.5 %, replay −2.6 % | 0.0450 with, 0.0459 without |
 | [#144](https://github.com/freriadoc/Avalon/pull/144) | router top-k of 256 experts in the hosted block's entry kernel | `GGML_CUDA_MOE_ROUTER_256=1` (off) | step −1.1 % | 0 |
@@ -30,7 +30,7 @@ launched (#145 and #146 drop the AQL barrier, HIP only), or it was measured on o
 another card confirms it (#142, #144). Turning those on elsewhere is the main thing we cannot test.
 
 **Together.** #142 - #146 measured as one series on `main` (11 Dec., ROCm 10.2): total time −3.4 to −4.5 %, step
-−3.7 to −5.2 %, prefill −1.8 to −2.1 %, KLD 0 (identity pass). The nine together on this branch, all switches on
+−3.7 to −5.2 %, prefill −1.8 to −2.1 %, KLD 0 (identity pass). The nine together (#133 included, on `3b8b5657e`), all switches on
 against all off (14 Dec., ROCm 10.2, A B B A, two 46-request replays at equal volume):
 
 | replay | prefill | step | total time | controls apart |
@@ -52,9 +52,13 @@ no prompt cache, 512 tokens generated; the first 2k run, a warm-up at 1,898 t/s,
 
 On the agentic replays: ~2,200 t/s prefill and ~146 t/s generation on average (6.7 - 6.9 ms a token).
 
-**This branch itself** (14 Dec., RX 6800 XT, against the previous tree `1e9a6d470` + the same PRs): expert
-verification (`GGML_CUDA_MOE_CACHE_VERIFY=1`, #140's 82k then 239k scenario) 0 failed of 6,223 checks; replays
-A B B A +0.3 / +0.5 % total time (controls 1.4 % apart); 4 replay sets × 2 passes without error or repeated output.
+**This branch itself** (15 Dec., RX 6800 XT, ROCm 10.2, against the previous tree `3b8b5657e` + the same PRs): expert
+verification (`GGML_CUDA_MOE_CACHE_VERIFY=1`, #140's 82k then 239k scenario) 0 failed of 6,405 checks; replays
+A B B A neutral (prefill −0.3 to +0.0 %, total time −1.2 to +2.5 %, controls 1.0 - 1.5 % apart); 4 replay sets × 2
+passes without error or repeated output; KLD against Q8_0 0.0476 (`-b 2048`) / 0.0460 (`-b 4`), 0.0468 / 0.0457 with
+`GGML_CUDA_HC_CHAIN` off (± 0.0014), the same as the previous tree. On this `main`, turning one switch off at a time:
+`GGML_CUDA_MOE_WRED_X4=0` prefill +0.3 to +0.7 %, `GGML_CUDA_MOE_GROUPED_TILE_ROWS=0` prefill +2.2 to +3.0 %, total
+time within noise for both. Since 15 Dec. this is the tree our own service runs.
 
 ## Our command line
 
