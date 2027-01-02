@@ -1615,8 +1615,15 @@ static __device__ __forceinline__ void qwen4_hc_signal(unsigned * c) {
 }
 
 template <int T>
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
 static __global__ void __attribute__((amdgpu_num_vgpr(96))) __launch_bounds__(QWEN4_HC_K1_THREADS, 1) qwen4_hc_k1_k2_k3(
         const qwen4_hc_k1_args a1, const qwen4_hc_k2_args a2, const qwen4_hc_k3_args a3, const int n_k2) {
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
     extern __shared__ __align__(16) half qwen4_hc_k123_smem[];
     const int n_k1 = a1.hc * T, b = blockIdx.x;
     if (b < n_k1) {
