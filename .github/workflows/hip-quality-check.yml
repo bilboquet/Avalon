@@ -48,6 +48,11 @@ env:
 jobs:
   ubuntu-24-rocm-10-2-hip-quality-check:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # gfx1030 (RDNA2) has no WMMA: build only, catches unguarded RDNA3 builtins
+        gpu_targets: ${{ fromJSON(inputs.gpu_targets && format('["{0}"]', inputs.gpu_targets) || '["gfx1100", "gfx1030"]') }}
     steps:
       - name: Clone
         id: checkout
@@ -87,7 +92,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN_CI }}
         with:
-          key: hip-quality-check-ubuntu-24.04-rocm-10.2
+          key: hip-quality-check-ubuntu-24.04-rocm-10.2-${{ matrix.gpu_targets }}
           folder: llama.cpp
           hf_bucket: ggml-org/cache
 
@@ -102,7 +107,7 @@ jobs:
         run: |
           cmake -B build -S . \
             -DCMAKE_HIP_COMPILER="$(hipconfig -l)/clang" \
-            -DGPU_TARGETS=${{ inputs.gpu_targets || 'gfx1100' }} \
+            -DGPU_TARGETS=${{ matrix.gpu_targets }} \
             -DGGML_HIP=ON \
             -DGGML_HIP_EXPORT_METRICS=On \
             -DCMAKE_HIP_FLAGS="-Werror -Wno-tautological-compare -Wno-unused-value -Wno-unused-result -Wno-pass-failed -Wno-cuda-compat" \
@@ -113,6 +118,7 @@ jobs:
 
       - name: Check for major VGPR spills
         id: vgpr_check
+        if: ${{ inputs.gpu_targets || matrix.gpu_targets == 'gfx1100' }}
         run: |
           python3 scripts/hip/check-hip-vgpr.py build/metrics.log
 
@@ -120,7 +126,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: hip-vgpr-metrics
+          name: hip-vgpr-metrics-${{ matrix.gpu_targets }}
           path: |
             build/metrics.log
             build/vgpr-summary.md
@@ -131,7 +137,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN_CACHE_OUTPUT }}
         with:
-          key: hip-quality-check-ubuntu-24.04-rocm-10.2
+          key: hip-quality-check-ubuntu-24.04-rocm-10.2-${{ matrix.gpu_targets }}
           folder: llama.cpp
           evict-old-files: 1d
           hf_bucket: ggml-org/cache

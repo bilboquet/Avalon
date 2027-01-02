@@ -198,7 +198,7 @@ def main():
         "",
         f"Kernels with VGPR spill: {spills}; max VGPRs: {max_vgprs}.",
         "",
-        "Full compiler remarks: `metrics.log` in the `hip-vgpr-metrics` workflow artifact.",
+        "Full compiler remarks: `metrics.log` in the `hip-vgpr-metrics-<target>` workflow artifact.",
     ]
     summary_text = '\n'.join(summary) + '\n'
     summary_path = os.path.join(os.path.dirname(os.path.abspath(log_file)), 'vgpr-summary.md')
